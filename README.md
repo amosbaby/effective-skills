@@ -1,2 +1,89 @@
 # effective-skills
-effective skills
+
+个人自建的、提高效率的 Claude Code skills 合集，均为通用内容，不依赖特定公司或项目。
+
+## 目录结构
+
+```
+effective-skills/
+├── README.md
+├── install.sh              # 安装脚本（clone 后本地运行）
+└── skills/
+    └── <skill-name>/
+        ├── SKILL.md        # 必需：frontmatter（name、description）+ 正文
+        ├── scripts/        # 可选：随 skill 使用的脚本
+        ├── references/     # 可选：按需加载的参考资料
+        └── commands/ 等    # 可选：其他随 skill 分发的文件
+```
+
+## Skills 索引
+
+| 名称 | 作用 | 触发场景 |
+| --- | --- | --- |
+| [context-audit](skills/context-audit) | 审计新会话常驻上下文里 skill / plugin / MCP 的用量与冗余，输出精简报告（默认只读，改动逐批确认） | 「上下文瘦身」「审计常驻 token」「哪些 skill / MCP 没在用」「context audit」 |
+| [handoff-gen](skills/handoff-gen) | 从 Claude Code / Codex 的 session 记录本地生成交接文档，不消耗模型额度 | 「交接」「handoff」「额度用完了切换 agent」「从上一个 session 继续」 |
+| [impl-trace](skills/impl-trace) | 实现需求时埋 `@impl REQ-xxxx` 锚点并写 `.trace/`，交付时给出决策与假设清单；也用于按锚点反查业务逻辑 | 实现带 REQ id 的需求、「这个逻辑在哪」「为什么这么写」 |
+| [req-index](skills/req-index) | 把 PRD / 设计稿 / 测试用例拆成带稳定 ID 的原子需求清单，并单列「待澄清」与「假设」 | 拿到 PRD、设计稿或需求单，动手写代码之前 |
+| [sop-extractor](skills/sop-extractor) | 汇总近期 Claude Code / Codex 会话，提炼可复用的 SOP（决策、优化、反复踩的坑） | 「总结工作模式」「沉淀 playbook」「从历史会话提炼经验」 |
+| [sync-pr-after-base-rebuild](skills/sync-pr-after-base-rebuild) | base 分支被合并、删除或重建后，安全地把已有 PR 同步并改到新 base | 「release 分支重建」「PR 改 base」「rebase 太复杂就 merge」 |
+| [pr-workflow](skills/pr-workflow) | 约束 agent 自己创建的 PR：交付前核对 diff、评审线程与 CI，按固定五段式写中文描述 | agent 创建或更新自己拥有的 PR、处理评审意见或 CI |
+
+## 安装
+
+默认安装到用户级目录 `~/.claude/skills/`。需要先 clone 仓库，再在本地运行 `install.sh`（macOS / Linux，bash）。
+
+```bash
+git clone https://github.com/amosbaby/effective-skills.git
+cd effective-skills
+
+./install.sh --list                       # 查看可安装的 skill
+./install.sh --all                        # 全部安装
+./install.sh req-index impl-trace         # 挑选安装（可跟多个名字）
+```
+
+选项：
+
+| 选项 | 说明 |
+| --- | --- |
+| `--dest <dir>` | 安装到指定目录。项目级安装用 `--dest <项目根>/.claude/skills` |
+| `--link` | 用软链代替复制，之后在仓库里 `git pull` 即可更新（不要删除或移动本仓库） |
+| `--force` | 目标已存在时才覆盖。默认遇到同名 skill 会跳过并提示，不会覆盖 |
+
+安全约束：skill 名只允许 `[a-z0-9-]`，只从本仓库 `skills/` 目录取，名字不合法或不存在时整批不执行。
+
+安装后在**新开的会话**里生效。不提供 `curl | bash` 方式。
+
+不想用脚本时，手动把 `skills/<name>/` 整个目录复制或软链到 `~/.claude/skills/` 即可。
+
+注意：`handoff-gen` 自带 `/handoff` 命令文件（`skills/handoff-gen/commands/handoff.md`），需要的话另行复制到 `~/.claude/commands/`。该命令里写死了默认安装位置 `~/.claude/skills/handoff-gen/`，用 `--dest` 装到别处时需要同步改命令里的路径。
+
+注意：`pr-workflow` 与 `sync-pr-after-base-rebuild` 面向 Codex 编写（后者带 `agents/openai.yaml`），其中 `pr-workflow` 约定 PR 描述用中文五段式，属个人偏好，按需调整。
+
+注意：`sop-extractor`、`handoff-gen` 的输出（`SOP.md`、`HANDOFF.md`）来自原始会话记录，可能含敏感内容；不要提交进公开仓库。
+
+## 给 agent 的安装指引
+
+如果你是读到本 README 的 agent，按下面步骤帮用户安装：
+
+1. clone 仓库到一个本地目录（已 clone 过就 `git pull`）：`git clone https://github.com/amosbaby/effective-skills.git`，进入该目录。
+2. 运行 `./install.sh --list`，把清单展示给用户。
+3. 询问用户：全部安装，还是挑选哪些；以及装到用户级（默认 `~/.claude/skills/`）还是项目级（`<项目根>/.claude/skills`，用 `--dest`）；是否要软链（`--link`）。用户没指定就用默认值：用户级、复制。
+4. 执行对应命令：`./install.sh --all` 或 `./install.sh <name> [<name>...]`，按需加 `--dest`、`--link`。
+5. 如果脚本提示「跳过 xxx：已存在」，把这条告诉用户，由用户决定是否覆盖。**只有用户明确同意后**才对该 skill 加 `--force` 重跑，不要自行覆盖。
+6. 用 `ls <目标目录>` 校验每个 skill 目录下都有 `SKILL.md`。
+7. 提醒用户：新开一个 Claude Code 会话后才会加载这些 skill。
+
+可直接复制给 agent 的提示词：
+
+```text
+请阅读 https://github.com/amosbaby/effective-skills/blob/main/README.md，按「给 agent 的安装指引」帮我安装 effective-skills 里的 <全部 skills / skill 名列表>。
+```
+
+## 新增 skill 的约定
+
+- 一个 skill 一个目录 `skills/<name>/`，目录名与 `SKILL.md` frontmatter 里的 `name` 一致，只用小写字母、数字、连字符。
+- `description` 写清楚「做什么」和「什么时候触发」，包含用户实际会说的中英文短语。
+- 脚本放 `scripts/`，参考资料放 `references/`，随 skill 一起分发。
+- 只放通用内容：不含公司或内部系统信息、个人绝对路径、邮箱、凭据；示例用虚构数据。
+- 不放第三方 skill 的拷贝；有出处的内容在 skill 里注明来源。
+- 新增后在上面的索引表补一行，并跑一次 `./install.sh --list` 确认能被识别。

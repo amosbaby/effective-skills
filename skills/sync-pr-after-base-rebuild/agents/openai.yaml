@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sync PR After Base Rebuild"
+  short_description: "Safely retarget PRs after base branch rebuilds"
+  default_prompt: "Use $sync-pr-after-base-rebuild to safely sync this PR to its recreated base branch."
