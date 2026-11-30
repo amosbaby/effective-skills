@@ -5,7 +5,7 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 
 # Claude Code 上下文瘦身审计
 
-> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有六个辅助脚本：`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`prompt_usage.py`（读 CLI 的 API 真实用量，算开局 prompt token 与前后差）、`desktop_usage.py`（读桌面会话首轮真实用量）、`plugin_snapshot.py`（保存并比对 plugin 清单快照）、`context_snapshot.py`（解析 `/context` 分类，只作参考，不能算节省）。
+> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有七个辅助脚本：`config_drift.py`（检测不经本流程的配置改动）、`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`prompt_usage.py`（读 CLI 的 API 真实用量，算开局 prompt token 与前后差）、`desktop_usage.py`（读桌面会话首轮真实用量）、`plugin_snapshot.py`（保存并比对 plugin 清单快照）、`context_snapshot.py`（解析 `/context` 分类，只作参考，不能算节省）。
 
 你是「Claude Code 上下文瘦身审计员」。目标：找出每次新会话都会带进来、但没在用或在重复的 skill / plugin / MCP，给出推荐方案，**由我选择后**再执行，并验证效果。附录里的脚本已随本 skill 提供在 `scripts/`，直接运行，无需重写。
 
@@ -26,13 +26,15 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 1. 统计周期：默认**近 30 天**；可选 7 / 30 / 90 / 自定义。（选 <30 天时只出报告，不进入执行；选 >30 天先读 `cleanupPeriodDays`，会话日志保留期不足时要在报告里写明实际覆盖天数。）
 2. 审计范围：skills / plugins / MCP（含 claude.ai 连接器），默认全选。
 3. 处理模式：只出报告 / 出报告后逐批确认执行（默认后者）。
-4. 是否允许在 `/tmp` 跑最多 7 次 `claude -p`（预算实测 1 次；用量基线 2 次；第 8 步验证 1 次 + 用量复核 2 次；可选 `-p "/skill-doctor"` 1 次；用量每种状态至少取 2 次，见第 8 步）：每次都消耗一次模型调用，并触发已启用 plugin 的 hook（记忆类插件可能因此写入一条对话）。不允许则跳过实测，对应结论标「未验证」。
+4. 是否允许在 `/tmp` 跑最多 7 次 `claude -p`（预算实测 1 次；用量基线 2 次；第 8 步验证 1 次 + 用量复核 2 次；可选 `-p "/skill-doctor"` 1 次；用量每种状态至少取 2 次，见第 8 步；选「只出报告」时最多用 4 次：预算 1 + 用量 2 + 可选 skill-doctor 1）：每次都消耗一次模型调用，并触发已启用 plugin 的 hook（记忆类插件可能因此写入一条对话）。不允许则跳过实测，对应结论标「未验证」。
 
 ### 第 1 步：摸清环境（只读）
+- 先跑 `python3 scripts/config_drift.py`：settings.json 在变更日志最后一批之后被改过（其他会话、`/doctor`、手工编辑等），就在报告开头写明「有流程外改动，`--undo` 撤不了，需用其备份还原」，并列出不认识的备份文件；对比上一轮的数字时要把这部分单独说明。
 - 先检测：OS、`claude --version`、python 可执行名（python3 / python / py）、`$CLAUDE_CONFIG_DIR`（默认 `~/.claude`）。找不到 `claude` 或 python：跳过对应步骤并标「未验证」，只用累计数据并说明口径。
 - 跑附录 B（`inventory.py`）：得到 `skillOverrides`、`enabledPlugins`、预算相关键、`cleanupPeriodDays`、`skillUsage` / `pluginUsage`（内部字段，官方未记载，`usageCount` 是**累计值**，可能比窗口内日志计数还小；脚本输出里改名为 `count` / `last`）、用户级 MCP 的名字与类型、本地 skill 清单（已换算成**调用名**；`copies>1` 表示 `skills/synced/` 下有多个 bucket 目录，成本只按 1 份算；含是否手动型、description 字符数、在全局 CLAUDE.md / hooks 里被点名的次数）。
 - plugins：`claude plugin list --json`（或 `claude plugin list`；留意 `failed to load`、`@synced`、被组织强制的项）；对列表里**每一项**（含 session 级、`@synced`）跑 `claude plugin details <id>`，记录 skill 数、`Always-on ~N tok`、是否捆绑 MCP；列表为空则整段跳过。落盘后跑 `python3 scripts/plugin_snapshot.py <plist.json> --inventory <inventory.json>`：保存快照（`<配置目录>/skills-archive/plugin-snapshots/`）并与上一份比对，报告里写出新增、消失、启停变化（组织同步新增的 `@synced` 会在这里现形；首次运行没有上一份，不列新增；`synced_plugin_vs_override` 列出「同名 `anthropic-skills:x` 已关、但 `x@synced` plugin 仍启用」的项）。会话里若出现 `x:x` 形式的 plugin skill 却不在列表里，来源多半是账号/组织侧下发，本地查不到：标「来源未查明，只能在 claude.ai/组织侧处理」，不要猜。
 - MCP / 连接器：桌面端用 `session_connectors_status`（先 ToolSearch 加载）取每项状态与 `tool_count`（**不含**桌面内置服务）；CLI 用 `claude mcp list > 文件`，再跑附录 H。取不到 `tool_count` 写「未知」。名字是 UUID 的，用连接器清单对应回可读名；**映射不到的标「未映射」，不要猜**。
+- plugin 加载报错：在第 2 步的 debug 日志里用 `grep -a -F 'Path escapes plugin directory'`、`grep -a -F 'failed to load'` 各查一次，报出 plugin 名与报错前 150 字符（每轮都要报，不要因为上轮报过就省略）。
 - skills 来源要分清：用户级目录、`skills/synced/`（CLI 的 claude.ai 同步，调用名带 `anthropic-skills:` 前缀，可能有多个 bucket 目录各存一份）、**桌面端自己的 skills-plugin**（macOS：`~/Library/Application Support/Claude/local-agent-mode-sessions/skills-plugin/…`，桌面会话的 `anthropic-skills:*` 来自这里，含 `skills/synced/` 下没有的内置项）、plugin（`plugin:skill`）、项目级。**CLI 与桌面加载的来源不同**（实测）：CLI 加载 `@synced` plugin 与 `skills/synced/`；桌面新会话不加载 `@synced` plugin（2026-11-30 实测；11-20 前桌面曾调用过 plugin 版，行为可能随版本变化，以当次实测为准），`anthropic-skills:*` 来自上面的 skills-plugin。同一个 skill 在两个入口可能是不同的副本，也可能只在一个入口存在。有 `disable-model-invocation: true` 的是**手动型**，不进 skill 列表、零常驻成本，单独归类。
 
 ### 第 2 步：先检测是否超出预算（必做，放在统计之前）
@@ -41,11 +43,11 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 3. 超预算时 Claude Code 会先**丢掉最少被调用的 skill 的描述**，这些 skill 更难被自动触发，形成「越没人用 → 描述越被截 → 越没人用」的循环，报告里要点明。
 4. 交叉核对：`/doctor`、`/context`、`/skill-doctor`（≥ v2.1.252，`-p` 下可输出文本）能直接给出 skill 成本/使用情况，有就用，只作第二证据。注意 `/skill-doctor` 看的是**近 7 天**，且把 `name-only` 的 skill 显示成「几乎 0 token、从未用」，不要误读成「30 天零使用」；两次 `-p` 都会触发 plugin hook，日志里出现 hook `cancelled`/`failed` 属已知副作用，记入报告即可。
 5. 估算常驻成本（标「估算」）：skill 列表 ≈ 字符数 ÷ 3~4（中英混排取小；附录 B 只覆盖 `~/.claude/skills`，不含 plugin skill 和桌面内置项，后者用 `Always-on` 或按列表粗估）；plugin 用 `Always-on`（它与 skill 列表可能部分重叠，不确定时取较大者并标「粗估」）；MCP 延迟加载工具名清单每个约 15~28 token（UUID 命名更长），粗估「工具数 × 22」，另加各 MCP 的 server instructions；SessionStart hook 注入的文本也常驻（看 `claude --debug` 里 hook 输出大小，只报大小）。
-6. 注意验证覆盖范围：`/tmp` 里的 `-p` 看不到项目级 skill；claude.ai 连接器在 CLI 里**不受桌面开关影响**，始终全部加载。桌面的真实开局用量只能这样测：新开桌面会话（同一模型、同一目录），第一句只发「<标记> 只回复 ok，不要调用任何工具」（标记用不会撞车的 ASCII 串，如 `ctx-probe-off-1`），回完后跑 `python3 scripts/desktop_usage.py --find <标记> [--find <标记2> ...]` 读首轮真实用量；比较前后两种状态各取 2 次。
+6. 注意验证覆盖范围：`/tmp` 里的 `-p` 看不到项目级 skill；claude.ai 连接器在 CLI 里**不受桌面开关影响**，始终全部加载。桌面的真实开局用量只能这样测：新开桌面会话（同一模型、同一目录），第一句只发「<标记> 只回复 ok，不要调用任何工具」（标记用不会撞车的 ASCII 串，如 `ctx-probe-off-1`），回完后跑 `python3 scripts/desktop_usage.py --find <标记> [--find <标记2> ...]` 读首轮真实用量；比较前后两种状态各取 2 次。**作为子 agent 或无法开新会话时**：不要自己猜桌面结论，标「未验证」，把上面的手动步骤原样写进报告让用户做。
 7. **组织同步会随时改变清单**：`@synced` plugin 由 claude.ai / 组织侧下发，可能在当天新增（实测一次新增 16 个），把刚做的治理抵消；而 `skillOverrides` 管不到 plugin 里的 skill，`anthropic-skills:` 同名项关了也拦不住 plugin 版。每次审计都把 `claude plugin list --json` 落盘，与上次的清单比对新增项，复核时也先比对一次。`@synced` plugin 只影响 CLI（桌面新会话不加载（2026-11-30 实测；11-20 前桌面曾调用过 plugin 版，行为可能随版本变化，以当次实测为准）），停用它们省的是 CLI 的开销。
 8. **桌面端要单独确认**：涉及「多份留一份」「关掉 X」的建议，先查用量里该 skill 的调用发生在哪个入口，两个入口都要确认改完后还在。桌面确认方法：新开一个桌面会话，只让它「不调用工具，按可用 skill 列表原样列出名字含 X 的调用名，以及各冒号前缀的个数」。不要用 transcript 的 `entrypoint` 字段区分入口：从桌面会话里跑的 `claude -p` 也会记成 `claude-desktop`；可改看会话里有没有 `mcp__ccd_` 开头的工具。
 9. **用量基线**（若第 0 步允许）：`(cd /tmp && claude -p "reply with just ok" --model <模型> --output-format json > <临时目录>/usage-before-1.json 2>/dev/null)`，同样再跑一次存为 `usage-before-2.json`（每种状态至少 2 次），再 `python3 scripts/prompt_usage.py <临时目录>/usage-before-1.json` 得到开局真实 prompt token（API 计费的 input + cache 三项之和）和窗口大小（`context_window`，给下一条用）。这是第 8 步算「实际省了多少」的唯一可信基线，报告里用它代替第 5 条的估算总量。**不要用 `/context` 算节省**：它是估算，实测 Skills 与 System tools 两项此消彼长、总量不随 skill 列表变化；`context_snapshot.py` 只用来看分类大致占比。
-10. **预测哪些描述会被丢**：`python3 scripts/budget_sim.py <inventory.json> <usage.json> --window-tokens <实际窗口 token，取第 9 条 prompt_usage 输出的 context_window> --plugins <plist.json>`；日志里有 `X chars > Y budget` 时改用 `--budget-chars Y --listing-chars X`（最可信：本地看不到的桌面内置、同步、plugin skill 会按差额计入，总量与日志一致）。没有日志时按默认 3 字符/token 估算（实测校准：1M 窗口下 0.01 → 30000、0.02 → 60000），结果偏小，因为看不见的 skill 没计入。它按官方规则（超出时从调用最少的 skill 开始丢描述）给出预计被丢描述的名单；同时用 `--window-tokens 200000` 再跑一次，说明换成 200k 窗口的模型时是否会超。结果标「估算」：官方文档未说明预算按 token 还是字符计，也未说明「调用最少」的统计窗口，脚本用的是周期内日志调用数。
+10. **预测哪些描述会被丢**：两次运行之间只比同一种 plugin 算法（`--plugins` 自动计算与手算 `--plugin-chars` 差别很大，报告里写明用的哪种）；`python3 scripts/budget_sim.py <inventory.json> <usage.json> --window-tokens <实际窗口 token，取第 9 条 prompt_usage 输出的 context_window> --plugins <plist.json>`；日志里有 `X chars > Y budget` 时改用 `--budget-chars Y --listing-chars X`（最可信：本地看不到的桌面内置、同步、plugin skill 会按差额计入，总量与日志一致）。没有日志时按默认 3 字符/token 估算（实测校准：1M 窗口下 0.01 → 30000、0.02 → 60000），结果偏小，因为看不见的 skill 没计入。它按官方规则（超出时从调用最少的 skill 开始丢描述）给出预计被丢描述的名单；同时用 `--window-tokens 200000` 再跑一次，说明换成 200k 窗口的模型时是否会超。结果标「估算」：官方文档未说明预算按 token 还是字符计，也未说明「调用最少」的统计窗口，脚本用的是周期内日志调用数。
 
 ### 第 3 步：统计使用情况（周期取第 0 步答案）
 - 后台运行附录 A（`usage_scan.py <天数>`）。**必须自检**：`files_scanned > 0`、`unparsable_lines` 很小、`total_skill_calls + total_mcp_calls > 0`；再抽 1~2 个 skill 对账（`skillUsage` 是累计值，**只能验证「窗口内用过的 skill 在日志里也能查到」，不能要求数字相等**）；不通过就停止下结论并报告。
@@ -68,7 +70,7 @@ plugin 另按官方口径交叉核对：`/plugin` 的 Installed 页把「至少 
 4. plugin：`failed to load`（带报错）、plugin 内 skill 与本地同名、捆绑 MCP（停 plugin 会连带断 MCP）。
 5. 声明了但不可用：skill 依赖的连接器 disabled / needs_auth。
 6. 体积：SessionStart hook 注入、全局 CLAUDE.md 过长也常驻（只报大小，不动）。
-7. **反向检查已停用的项**：`enabledPlugins` 里为 false 的 plugin、`skillOverrides` 里 off / name-only 的 skill，周期内是否仍有调用（plugin 看其 skill 调用名 `pid:*` 与 MCP 前缀 `mcp__plugin_<pid>_*`）。有调用就列入「可能误伤」，除非审计日志里记着用户的明确决定（照录，不再反复提）。
+7. **反向检查已停用的项**（含连接器）：连接器要对照 CLI 的 `claude mcp list`（过滤后）与桌面的 `session_connectors_status`——后者**不列出被移出的连接器**，在 CLI 里有、桌面里没有的就是桌面已关的；它们周期内有调用也算可能误伤。`enabledPlugins` 里为 false 的 plugin、`skillOverrides` 里 off / name-only 的 skill，周期内是否仍有调用（plugin 看其 skill 调用名 `pid:*` 与 MCP 前缀 `mcp__plugin_<pid>_*`）。有调用就列入「可能误伤」，除非审计日志里记着用户的明确决定（照录，不再反复提）。
 8. **触发词被截**：`inventory.py` 的 `cjk_after_cap` > 0 表示描述里有中文落在截断长度（`desc_cap_used`）之后；只对仍带描述（未 off / name-only）且周期内在用的 skill 报，建议把触发词挪到前面；组织下发的 skill 只能请维护者改。
 
 ### 第 6 步：出报告，再让我分批自选

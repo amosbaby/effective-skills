@@ -9,7 +9,8 @@
 只认「标记出现在该会话第一条用户消息里」的会话,避免把引用过标记的普通会话当成探针。
 输出每个会话:开始时间、首轮 prompt token(input + cache 三项)、模型、是否桌面会话
 (记录里出现 mcp__ccd_ 工具即视为桌面;不要用 entrypoint 字段,从桌面里跑的 claude -p 也会记成 claude-desktop)。
-若探针早于最近一次 set_overrides.py 改动,会提示「探针早于最近一次配置改动」——它测的是旧配置。
+若探针早于最近一次配置改动(变更日志最后一批,或 settings.json 的修改时间,取较晚者;后者能发现流程外改动),
+会提示「探针早于最近一次配置改动」——它测的是旧配置。时间一律按本地时间输出。
 比较两种状态时每种至少 2 个会话,差值小于 2k 视为噪声。
 """
 import glob, json, os, sys, time
@@ -50,24 +51,33 @@ def scan(path):
 
 
 def last_change_ts():
+    ts = []
     try:
         rows = [json.loads(l) for l in open(os.path.join(cfg, 'skills-archive', 'context-audit-changes.jsonl'),
                                             encoding='utf-8') if l.strip()]
+        ts = [r.get('ts') for r in rows if r.get('tag') in ('change', 'undo') and r.get('ts')]
     except (OSError, ValueError):
-        return None
-    ts = [r.get('ts') for r in rows if r.get('tag') in ('change', 'undo') and r.get('ts')]
+        pass
+    st = os.path.realpath(os.path.join(cfg, 'settings.json'))
+    if os.path.exists(st):
+        ts.append(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(os.path.getmtime(st))))
     return max(ts) if ts else None
+
+
+def to_local(iso):
+    import calendar
+    t = calendar.timegm(time.strptime(iso[:19], '%Y-%m-%dT%H:%M:%S'))   # 记录里是 UTC
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))
 
 
 def row(path, marker=None):
     start, first, u, m, d = scan(path)
-    r = {'file': os.path.basename(path), 'started': start, 'prompt_tokens': u, 'model': m, 'desktop': d}
+    local = to_local(start) if start else None
+    r = {'file': os.path.basename(path), 'started_local': local, 'prompt_tokens': u, 'model': m, 'desktop': d}
     if marker:
         r['marker'] = marker
     lc = last_change_ts()
-    if lc and start:
-        local = time.strftime('%Y-%m-%d %H:%M:%S',
-                              time.localtime(time.mktime(time.strptime(start[:19], '%Y-%m-%dT%H:%M:%S')) - time.timezone))
+    if lc and local:
         if local < lc:
             r['warning'] = '探针早于最近一次配置改动(%s),测的是旧配置' % lc
     return r, first
@@ -96,7 +106,7 @@ def main():
                 rows.append({'marker': mk, 'error': '近 %g 小时内没有第一条用户消息含该标记的会话' % hours})
     for p in files:
         rows.append(row(p)[0])
-    rows.sort(key=lambda r: r.get('started') or '')
+    rows.sort(key=lambda r: r.get('started_local') or '')
     print(json.dumps(rows, ensure_ascii=False, indent=1))
 
 

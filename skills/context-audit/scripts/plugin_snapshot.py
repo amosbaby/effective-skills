@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""保存 plugin 清单快照并与上一份比对(只读 plugin 清单,只记 id / scope / enabled)。
+"""保存 plugin 清单快照并与上一份比对(只读 plugin 清单,只记 id / scope / enabled / version)。
 
 用法:
   (cd /tmp && claude plugin list --json > "$TMPDIR/plist.json" 2>/dev/null)
