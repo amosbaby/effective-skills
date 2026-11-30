@@ -28,6 +28,23 @@ effective-skills/
 | [sync-pr-after-base-rebuild](skills/sync-pr-after-base-rebuild) | base 分支被合并、删除或重建后，安全地把已有 PR 同步并改到新 base | 「release 分支重建」「PR 改 base」「rebase 太复杂就 merge」 |
 | [pr-workflow](skills/pr-workflow) | 约束 agent 自己创建的 PR：交付前核对 diff、评审线程与 CI，按固定五段式写中文描述 | agent 创建或更新自己拥有的 PR、处理评审意见或 CI |
 
+## context-audit 简介
+
+**痛点**：skill、plugin、MCP 越装越多，新会话一开局就要先占掉约 10 万 token，到底哪些在用、哪些白占，说不清；skill 列表超了预算，低频 skill 的描述会被丢掉，也就更难被自动触发。
+
+**功能**：按近 30 天的真实调用，找出零调用、重复和超预算的项，出一份精简报告。默认只读；你确认后才逐批修改，每批都可以撤销；改完用 API 真实用量核对省了多少。
+
+**效果**：作者本机实测，skill 列表回到预算以内，每个新会话开局少约 4k token。
+
+**使用**：
+
+```bash
+git clone https://github.com/amosbaby/effective-skills.git
+cd effective-skills && ./install.sh context-audit
+```
+
+新开会话说「帮我做一次上下文瘦身审计」。
+
 ## 安装
 
 默认安装到用户级目录 `~/.claude/skills/`。需要先 clone 仓库，再在本地运行 `install.sh`（macOS / Linux，bash）。
