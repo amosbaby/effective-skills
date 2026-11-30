@@ -45,7 +45,7 @@ def main():
         warn.append('不是单轮(中间调了工具),prompt 含额外消息,不可比')
     print(json.dumps({'before': a, 'after': b, 'delta': b['prompt_tokens'] - a['prompt_tokens'],
                       'warnings': warn,
-                      'note': '同配置两次取样也会差几百 token(实测约 350),差值小于 1k 时各取样两次再下结论'},
+                      'note': '同配置多次取样有波动(实测 5 次标准差约 1k),差值小于 2k 时各取样 2~3 次取均值再下结论'},
                      ensure_ascii=False, indent=1))
 
 

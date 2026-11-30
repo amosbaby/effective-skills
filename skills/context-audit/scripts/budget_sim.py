@@ -20,7 +20,7 @@
 """
 import argparse, json, sys
 
-MAX_DESC = 1536      # 官方默认 skillListingMaxDescChars
+MAX_DESC = 1536      # 官方默认 skillListingMaxDescChars;settings 里设了就用设置值
 ENTRY_OVERHEAD = 4   # 每条列表项的格式开销(估算)
 
 
@@ -40,6 +40,7 @@ def main():
     use = json.load(open(a.usage, encoding='utf-8'))
     ov = inv.get('skillOverrides') or {}
     calls = {k: v.get('calls', 0) for k, v in (use.get('skills') or {}).items()}
+    max_desc = inv.get('skillListingMaxDescChars') or MAX_DESC
 
     frac = a.fraction or inv.get('skillListingBudgetFraction') or 0.01
     if a.budget_chars:
@@ -55,7 +56,7 @@ def main():
         if s.get('manual_only') or o in ('off', 'user-invocable-only'):
             continue
         name_cost = len(name) + ENTRY_OVERHEAD
-        desc_cost = 0 if o == 'name-only' else min(s.get('desc_chars') or 0, MAX_DESC)
+        desc_cost = 0 if o == 'name-only' else min(s.get('desc_chars') or 0, max_desc)
         entries.append({'name': name, 'name_cost': name_cost, 'desc_cost': desc_cost,
                         'calls': calls.get(name, 0)})
 
@@ -77,7 +78,7 @@ def main():
                                 'desc_chars': e['desc_cost']})
 
     print(json.dumps({
-        'basis': basis, 'budget_chars': budget,
+        'basis': basis, 'budget_chars': budget, 'max_desc_chars': max_desc,
         'listing_chars_estimate': total,
         'local_entries_chars': local,
         'unseen_fixed_chars': fixed, 'unseen_fixed_basis': fixed_basis,

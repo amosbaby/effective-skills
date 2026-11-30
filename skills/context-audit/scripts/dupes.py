@@ -51,6 +51,8 @@ def skill_dirs(plugins):
         root, pid = pl.get('installPath') or '', (pl.get('id') or '').split('@')[0]
         for p in glob.glob(os.path.join(root, 'skills', '*', 'SKILL.md')):
             out.append(('%s:%s' % (pid, os.path.basename(os.path.dirname(p))), p))
+        if root and os.path.isfile(os.path.join(root, 'SKILL.md')):   # @synced 单 skill plugin:SKILL.md 在根目录
+            out.append(('%s:%s' % (pid, pid), os.path.join(root, 'SKILL.md')))
     return out
 
 

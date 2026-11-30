@@ -52,10 +52,11 @@ for p in glob.glob(os.path.join(cfg_dir, 'skills', '**', 'SKILL.md'), recursive=
 
 out = {
     'settings_keys_read': ['skillOverrides', 'enabledPlugins', 'skillListingBudgetFraction',
-                           'syncClaudeAiSkills', 'cleanupPeriodDays', 'hooks(仅计数)'],
+                           'skillListingMaxDescChars', 'syncClaudeAiSkills', 'cleanupPeriodDays', 'hooks(仅计数)'],
     'skillOverrides': st.get('skillOverrides', {}),
     'enabledPlugins': st.get('enabledPlugins', {}),
     'skillListingBudgetFraction': st.get('skillListingBudgetFraction'),
+    'skillListingMaxDescChars': st.get('skillListingMaxDescChars'),
     'syncClaudeAiSkills': st.get('syncClaudeAiSkills'),
     'cleanupPeriodDays': st.get('cleanupPeriodDays'),
     # 内部字段,官方未记载;usageCount 是累计值,甚至可能小于窗口内日志计数,仅作参考
