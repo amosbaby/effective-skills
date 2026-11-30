@@ -4,16 +4,19 @@
 官方文档:列表上限是上下文窗口的一个比例(skillListingBudgetFraction,默认 0.01);
 超出时保留所有名字,从「调用最少」的 skill 开始丢描述;单条描述上限默认 1536 字符。
 文档未说明预算按 token 还是字符计,也未说明「调用最少」的统计窗口,所以:
-  - 有 debug 日志里的 `... chars > Y budget` 时,用 --budget-chars Y(最可信);
-  - 否则按 比例 × 窗口 token × 每 token 字符数 估算,结果标「估算」。
+  - 有 debug 日志里的 `N skills, X chars > Y budget` 时,用 --listing-chars X --budget-chars Y(最可信);
+  - 否则按 比例 × 窗口 token × 每 token 字符数 估算,结果标「估算」。默认 3 字符/token 是用实测校准的:
+    1M 窗口下比例 0.01 → 日志预算 30000、0.02 → 60000;换算关系未见官方说明,有日志时以日志为准。
 
 用法:
   python3 budget_sim.py inventory.json usage.json \
       [--window-tokens 200000] [--chars-per-token 3.5] [--fraction F] \
-      [--budget-chars Y] [--plugin-chars N]
+      [--budget-chars Y] [--listing-chars X] [--plugin-chars N]
   inventory.json = inventory.py 的输出;usage.json = usage_scan.py 的输出。
   --plugin-chars:plugin skill 列表的字符数(可用 plugin details 的 Always-on token × 每 token 字符数),
   按固定占用计入,不参与逐条丢弃(本地查不到 plugin skill 的逐条描述)。
+  --listing-chars:debug 日志里的列表总字符数 X。给了就把「X − 本地可见条目合计」当作看不见的固定占用
+  (桌面内置、claude.ai 同步、plugin 等),让模拟的总量与日志一致;此时 --plugin-chars 不再单独计入。
 """
 import argparse, json, sys
 
@@ -26,10 +29,11 @@ def main():
     ap.add_argument('inventory')
     ap.add_argument('usage')
     ap.add_argument('--window-tokens', type=int, default=200000)
-    ap.add_argument('--chars-per-token', type=float, default=3.5)
+    ap.add_argument('--chars-per-token', type=float, default=3.0)
     ap.add_argument('--fraction', type=float)
     ap.add_argument('--budget-chars', type=int)
     ap.add_argument('--plugin-chars', type=int, default=0)
+    ap.add_argument('--listing-chars', type=int)
     a = ap.parse_args()
 
     inv = json.load(open(a.inventory, encoding='utf-8'))
@@ -55,7 +59,13 @@ def main():
         entries.append({'name': name, 'name_cost': name_cost, 'desc_cost': desc_cost,
                         'calls': calls.get(name, 0)})
 
-    total = a.plugin_chars + sum(e['name_cost'] + e['desc_cost'] for e in entries)
+    local = sum(e['name_cost'] + e['desc_cost'] for e in entries)
+    if a.listing_chars:
+        fixed = max(0, a.listing_chars - local)
+        fixed_basis = 'debug 日志总字符数 − 本地可见条目'
+    else:
+        fixed, fixed_basis = a.plugin_chars, '--plugin-chars'
+    total = local + fixed
     dropped, cur = [], total
     if cur > budget:
         for e in sorted(entries, key=lambda e: (e['calls'], e['name'])):
@@ -69,11 +79,13 @@ def main():
     print(json.dumps({
         'basis': basis, 'budget_chars': budget,
         'listing_chars_estimate': total,
-        'plugin_chars_fixed': a.plugin_chars,
+        'local_entries_chars': local,
+        'unseen_fixed_chars': fixed, 'unseen_fixed_basis': fixed_basis,
         'over_budget': total > budget,
         'still_over_after_drops': cur > budget,
         'predicted_desc_dropped': dropped,
-        'note': '估算;只覆盖 ~/.claude/skills 与传入的 plugin 字符数;桌面内置 skill 与项目级 skill 未计入',
+        'note': ('估算;逐条丢弃只模拟 ~/.claude/skills 里的条目,看不见的部分按固定占用计入'
+                 + ('' if a.listing_chars else ';未给 --listing-chars,桌面内置 / 同步 / 项目级 skill 未计入,总量会偏小')),
     }, ensure_ascii=False, indent=1))
 
 

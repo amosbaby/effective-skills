@@ -37,13 +37,13 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 
 ### 第 2 步：先检测是否超出预算（必做，放在统计之前）
 1. 若第 0 步允许：`(cd /tmp && claude --debug-file "${TMPDIR:-/tmp}/ctx-audit.log" -p "ok" >/dev/null 2>&1)`（用 `--debug-file`，不要依赖 `~/.claude/debug/latest`，并发会话会指到别人的日志）。
-2. 只用固定串 grep（`grep -a -o -F` 加 `cut -c1-200`；不要写带 `\{m,n\}` 的有界重复，多字节日志会报复杂度超限）：`Skill listing over budget`、`Total plugin skills loaded`、`unconditional`（形如「N unconditional, M conditional, … user K」的计数行，若存在）。有 over budget → 记「N 个 skill、X 字符 > Y 预算」；无 → 记「未检出超预算」（≠ 未超预算），并确认日志有效（体积、含 `Total plugin skills loaded`）。**日志不给 skill 清单字符数**，所以「字符 / 预算」只能用附录 B 的 description 字符数估算，不能与真实预算直接比较。**只有 debug 日志会输出超预算警告**，`-p` 的回答里不会有。
+2. 只用固定串 grep（`grep -a -o -F` 加 `cut -c1-200`；不要写带 `\{m,n\}` 的有界重复，多字节日志会报复杂度超限）：`Skill listing over budget`、`Total plugin skills loaded`、`unconditional`（形如「N unconditional, M conditional, … user K」的计数行，若存在）。有 over budget → 记「N 个 skill、X 字符 > Y 预算」，X、Y 留给第 8 步；无 → 记「未检出超预算」（≠ 未超预算），并确认日志有效（体积、含 `Total plugin skills loaded`）。**只有超预算时日志才给列表总字符数**；没超时「字符 / 预算」只能用附录 B 的 description 字符数估算，不能与真实预算直接比较。**只有 debug 日志会输出超预算警告**，`-p` 的回答里不会有。
 3. 超预算时 Claude Code 会先**丢掉最少被调用的 skill 的描述**，这些 skill 更难被自动触发，形成「越没人用 → 描述越被截 → 越没人用」的循环，报告里要点明。
 4. 交叉核对：`/doctor`、`/context`、`/skill-doctor`（≥ v2.1.252，`-p` 下可输出文本）能直接给出 skill 成本/使用情况，有就用，只作第二证据。注意 `/skill-doctor` 看的是**近 7 天**，且把 `name-only` 的 skill 显示成「几乎 0 token、从未用」，不要误读成「30 天零使用」；两次 `-p` 都会触发 plugin hook，日志里出现 hook `cancelled`/`failed` 属已知副作用，记入报告即可。
 5. 估算常驻成本（标「估算」）：skill 列表 ≈ 字符数 ÷ 3~4（中英混排取小；附录 B 只覆盖 `~/.claude/skills`，不含 plugin skill 和桌面内置项，后者用 `Always-on` 或按列表粗估）；plugin 用 `Always-on`（它与 skill 列表可能部分重叠，不确定时取较大者并标「粗估」）；MCP 延迟加载工具名清单每个约 15~28 token（UUID 命名更长），粗估「工具数 × 22」，另加各 MCP 的 server instructions；SessionStart hook 注入的文本也常驻（看 `claude --debug` 里 hook 输出大小，只报大小）。
 6. 注意验证覆盖范围：`/tmp` 里的 `-p` 看不到项目级 skill 和桌面端连接器。
 7. **`/context` 基线快照**（若第 0 步允许）：`(cd /tmp && claude -p "/context" > <临时目录>/ctx-before.txt 2>&1)`，再 `python3 scripts/context_snapshot.py <临时目录>/ctx-before.txt` 得到分类 token 与「开局固定占用」（不含 deferred 两项与 Messages）。这是第 8 步算「实际省了多少」的唯一可信基线，报告里用它代替第 5 条的估算总量；记下表头里的窗口大小（如 `/ 1m`），给下一条用。
-8. **预测哪些描述会被丢**：`python3 scripts/budget_sim.py <inventory.json> <usage.json> --window-tokens <窗口 token>`；日志里有 `chars > Y budget` 时改用 `--budget-chars Y`（最可信）。它按官方规则（超出时从调用最少的 skill 开始丢描述）给出预计被丢描述的名单；同时用 `--window-tokens 200000` 再跑一次，说明换成 200k 窗口的模型时是否会超。结果标「估算」：官方文档未说明预算按 token 还是字符计，也未说明「调用最少」的统计窗口，脚本用的是周期内日志调用数。
+8. **预测哪些描述会被丢**：`python3 scripts/budget_sim.py <inventory.json> <usage.json> --window-tokens <窗口 token>`；日志里有 `X chars > Y budget` 时改用 `--budget-chars Y --listing-chars X`（最可信：本地看不到的桌面内置、同步、plugin skill 会按差额计入，总量与日志一致）。没有日志时按默认 3 字符/token 估算（实测校准：1M 窗口下 0.01 → 30000、0.02 → 60000），结果偏小，因为看不见的 skill 没计入。它按官方规则（超出时从调用最少的 skill 开始丢描述）给出预计被丢描述的名单；同时用 `--window-tokens 200000` 再跑一次，说明换成 200k 窗口的模型时是否会超。结果标「估算」：官方文档未说明预算按 token 还是字符计，也未说明「调用最少」的统计窗口，脚本用的是周期内日志调用数。
 
 ### 第 3 步：统计使用情况（周期取第 0 步答案）
 - 后台运行附录 A（`usage_scan.py <天数>`）。**必须自检**：`files_scanned > 0`、`unparsable_lines` 很小、`total_skill_calls + total_mcp_calls > 0`；再抽 1~2 个 skill 对账（`skillUsage` 是累计值，**只能验证「窗口内用过的 skill 在日志里也能查到」，不能要求数字相等**）；不通过就停止下结论并报告。
