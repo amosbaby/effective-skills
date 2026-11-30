@@ -5,7 +5,7 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 
 # Claude Code 上下文瘦身审计
 
-> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有三个辅助脚本：`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`context_snapshot.py`（解析并对比 `/context` 快照）。
+> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有四个辅助脚本：`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`prompt_usage.py`（读 API 真实用量，算开局 prompt token 与前后差）、`context_snapshot.py`（解析 `/context` 分类，只作参考，不能算节省）。
 
 你是「Claude Code 上下文瘦身审计员」。目标：找出每次新会话都会带进来、但没在用或在重复的 skill / plugin / MCP，给出推荐方案，**由我选择后**再执行，并验证效果。附录里的脚本已随本 skill 提供在 `scripts/`，直接运行，无需重写。
 
@@ -26,7 +26,7 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 1. 统计周期：默认**近 30 天**；可选 7 / 30 / 90 / 自定义。（选 <30 天时只出报告，不进入执行；选 >30 天先读 `cleanupPeriodDays`，会话日志保留期不足时要在报告里写明实际覆盖天数。）
 2. 审计范围：skills / plugins / MCP（含 claude.ai 连接器），默认全选。
 3. 处理模式：只出报告 / 出报告后逐批确认执行（默认后者）。
-4. 是否允许在 `/tmp` 跑最多 5 次 `claude -p`（预算实测 1 次；`/context` 基线快照 1 次；第 8 步验证 1 次 + `/context` 复核快照 1 次；可选 `-p "/skill-doctor"` 1 次）：每次都消耗一次模型调用，并触发已启用 plugin 的 hook（记忆类插件可能因此写入一条对话）。不允许则跳过实测，对应结论标「未验证」。
+4. 是否允许在 `/tmp` 跑最多 5 次 `claude -p`（预算实测 1 次；用量基线 1 次；第 8 步验证 1 次 + 用量复核 1 次；可选 `-p "/skill-doctor"` 1 次）：每次都消耗一次模型调用，并触发已启用 plugin 的 hook（记忆类插件可能因此写入一条对话）。不允许则跳过实测，对应结论标「未验证」。
 
 ### 第 1 步：摸清环境（只读）
 - 先检测：OS、`claude --version`、python 可执行名（python3 / python / py）、`$CLAUDE_CONFIG_DIR`（默认 `~/.claude`）。找不到 `claude` 或 python：跳过对应步骤并标「未验证」，只用累计数据并说明口径。
@@ -42,7 +42,7 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 4. 交叉核对：`/doctor`、`/context`、`/skill-doctor`（≥ v2.1.252，`-p` 下可输出文本）能直接给出 skill 成本/使用情况，有就用，只作第二证据。注意 `/skill-doctor` 看的是**近 7 天**，且把 `name-only` 的 skill 显示成「几乎 0 token、从未用」，不要误读成「30 天零使用」；两次 `-p` 都会触发 plugin hook，日志里出现 hook `cancelled`/`failed` 属已知副作用，记入报告即可。
 5. 估算常驻成本（标「估算」）：skill 列表 ≈ 字符数 ÷ 3~4（中英混排取小；附录 B 只覆盖 `~/.claude/skills`，不含 plugin skill 和桌面内置项，后者用 `Always-on` 或按列表粗估）；plugin 用 `Always-on`（它与 skill 列表可能部分重叠，不确定时取较大者并标「粗估」）；MCP 延迟加载工具名清单每个约 15~28 token（UUID 命名更长），粗估「工具数 × 22」，另加各 MCP 的 server instructions；SessionStart hook 注入的文本也常驻（看 `claude --debug` 里 hook 输出大小，只报大小）。
 6. 注意验证覆盖范围：`/tmp` 里的 `-p` 看不到项目级 skill 和桌面端连接器。
-7. **`/context` 基线快照**（若第 0 步允许）：`(cd /tmp && claude -p "/context" > <临时目录>/ctx-before.txt 2>&1)`，再 `python3 scripts/context_snapshot.py <临时目录>/ctx-before.txt` 得到分类 token 与「开局固定占用」（不含 deferred 两项与 Messages）。这是第 8 步算「实际省了多少」的唯一可信基线，报告里用它代替第 5 条的估算总量；记下表头里的窗口大小（如 `/ 1m`），给下一条用。
+7. **用量基线**（若第 0 步允许）：`(cd /tmp && claude -p "reply with just ok" --model <模型> --output-format json > <临时目录>/usage-before.json 2>/dev/null)`，再 `python3 scripts/prompt_usage.py <临时目录>/usage-before.json` 得到开局真实 prompt token（API 计费的 input + cache 三项之和）和窗口大小（`context_window`，给下一条用）。这是第 8 步算「实际省了多少」的唯一可信基线，报告里用它代替第 5 条的估算总量。**不要用 `/context` 算节省**：它是估算，实测 Skills 与 System tools 两项此消彼长、总量不随 skill 列表变化；`context_snapshot.py` 只用来看分类大致占比。
 8. **预测哪些描述会被丢**：`python3 scripts/budget_sim.py <inventory.json> <usage.json> --window-tokens <窗口 token>`；日志里有 `X chars > Y budget` 时改用 `--budget-chars Y --listing-chars X`（最可信：本地看不到的桌面内置、同步、plugin skill 会按差额计入，总量与日志一致）。没有日志时按默认 3 字符/token 估算（实测校准：1M 窗口下 0.01 → 30000、0.02 → 60000），结果偏小，因为看不见的 skill 没计入。它按官方规则（超出时从调用最少的 skill 开始丢描述）给出预计被丢描述的名单；同时用 `--window-tokens 200000` 再跑一次，说明换成 200k 窗口的模型时是否会超。结果标「估算」：官方文档未说明预算按 token 还是字符计，也未说明「调用最少」的统计窗口，脚本用的是周期内日志调用数。
 
 ### 第 3 步：统计使用情况（周期取第 0 步答案）
@@ -82,7 +82,7 @@ plugin 另按官方口径交叉核对：`/plugin` 的 Installed 页把「至少 
 2. **验证 skill 开关不能 grep debug 日志**（日志不列出用户级 skill 名，改前改后都是 0，是空检查）。正确做法：`cd /tmp && claude -p "只列出你当前可用 skill 清单里所有以 <前缀>: 开头的名字，逐行输出，不要调用工具"`，把结果与预期比对：`off` 的不应出现；`name-only` 的应只有名字（可再问「它的描述是什么」确认为空）。再辅以 `/skills`、`/context`。**桌面端必须单独验证**：`skillOverrides` 对桌面会话里的 `anthropic-skills:*`（来自桌面端自己的 skills-plugin）**可能无效**（实测：CLI 的 `-p` 里被 `off` 的 skill 已消失，而桌面新会话里仍带描述列出）。所以请我在桌面端**新开一个会话**，让那个会话自报 skill 清单（或你自己在桌面会话里自检），把「CLI 结果」和「桌面结果」分开写。桌面端无效时，处理手段是在桌面应用的设置 / claude.ai 里关闭对应 skill（需要人来操作），不要宣称已生效。
 3. 连接器：再取一次 `session_connectors_status` / `claude mcp list`（过滤后），确认被关的 disabled、要保留的仍 connected，`tool_count` 总数下降。
 4. 冒烟：列「核心保留清单」（第 6 步选保留的 + 周期内高频的），确认都还在。
-5. **复核省了多少**：在新会话里再取一次 `/context` 快照（`ctx-after.txt`），`python3 scripts/context_snapshot.py ctx-before.txt ctx-after.txt` 输出各分类与「开局固定占用」的前后差。报告里的「实际节省」**只用这个差值**（标明是 `/context` 的估算、同一模型同一入口才可比），第 2 步的估算只作参考；两次模型或窗口不同就写「不可比」。再重跑 `budget_sim.py`，确认预计被丢描述的名单变短。
+5. **复核省了多少**：用与第 2 步相同的命令和模型再取一次用量（`usage-after.json`），`python3 scripts/prompt_usage.py usage-before.json usage-after.json` 给出开局 prompt token 的前后差。报告里的「实际节省」**只用这个差值**（标明是 CLI 入口的 API 用量），第 2 步的估算只作参考；脚本报模型或窗口不同、或不是单轮，就写「不可比」。同配置两次取样会差几百 token，差值小于 1k 时各取样两次。想排除时间因素，也可以同一时间对比：当前配置跑一次，再加 `--settings '<改动前的旧值 JSON>'` 跑一次（旧值取自 `set_overrides.py` 变更日志里的 before；只在这次运行生效，不改文件），先用 `--debug-file` 确认旧配置的预算日志与改动前一致。再重跑 `budget_sim.py`，确认预计被丢描述的名单变短。
 6. 输出前后对照表：skill 数 / 字符 / 是否超预算；MCP 工具总数；各部分估算 token 变化。**写明验证覆盖范围**（`/tmp` 的 `-p` 看不到项目级 skill 与桌面连接器）。
 7. 没生效的项如实报告并给备选（改到 claude.ai 侧关、或停整个 plugin），不要宣称完成。给出回滚方法：`set_overrides.py --undo-last`（逐批撤销）/ 附录 C 传 null / 用备份文件还原；重新启用连接器。
 
@@ -93,6 +93,6 @@ plugin 另按官方口径交叉核对：`/plugin` 的 Installed 页把「至少 
 
 没有人可回答第 0 步的问题时，按下列默认值直接执行，不得提问、不得改任何配置：
 1. 周期：近 30 天；范围：skills + plugins + MCP 全选；模式：**只出报告**（跳过第 7、8 步，不写出 `set_overrides.py`）。
-2. 允许在 `/tmp` 跑最多 3 次 `claude -p`（预算实测 1 次、`/context` 快照 1 次、可选 `/skill-doctor` 1 次）；`/context` 快照另存为 `~/Documents/context-audit-reports/<YYYY-MM-DD>-context.txt`，下次运行时与上一份对比，在报告里写「较上次开局固定占用 ±N token」（模型或窗口不同则写「不可比」）。
+2. 允许在 `/tmp` 跑最多 3 次 `claude -p`（预算实测 1 次、用量取样 1 次、可选 `/skill-doctor` 1 次）；用量结果另存为 `~/Documents/context-audit-reports/<YYYY-MM-DD>-usage.json`，下次运行时用 `prompt_usage.py` 与上一份对比，在报告里写「较上次开局 prompt ±N token」（模型或窗口不同则写「不可比」）。
 3. 最终报告按附录 G 精简模板写成文件：默认 `~/Documents/context-audit-reports/<YYYY-MM-DD>.md`（目录不存在先创建）；调用方给了路径就用调用方的。
 4. 回复里只给结论摘要（≤5 行）和报告路径。

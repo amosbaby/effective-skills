@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """把 `/context` 的输出解析成分类 token 表,并对比两次快照(只读)。
+注意:只用来看分类大致占比,不能算节省。实测 Skills 与 System tools 两项此消彼长(改 skill 列表后两项之和不变),
+总量也不随 skill 列表变化;算节省用 prompt_usage.py(API 真实用量)。
 
 取快照(新会话里跑,和第 2 步一样放在 /tmp 子 shell 里):
   (cd /tmp && claude -p "/context" > "$TMPDIR/ctx-before.txt" 2>&1)
