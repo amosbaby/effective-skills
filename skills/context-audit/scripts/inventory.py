@@ -27,6 +27,8 @@ except OSError:
     claude_md = ''
 hooks_txt = json.dumps(st.get('hooks', {}), ensure_ascii=False)   # 只用于计数,不输出
 
+CAP = st.get('skillListingMaxDescChars') or 1536   # 描述截断长度(官方默认 1536)
+CJK = re.compile(r'[\u4e00-\u9fff]')
 DESC = re.compile(r'^description:\s*(.*?)(?=^[A-Za-z][\w-]*:|\Z)', re.S | re.M)
 skills = {}
 for p in glob.glob(os.path.join(cfg_dir, 'skills', '**', 'SKILL.md'), recursive=True):
@@ -43,12 +45,14 @@ for p in glob.glob(os.path.join(cfg_dir, 'skills', '**', 'SKILL.md'), recursive=
     fm = head.split('---')[1] if head.startswith('---') and head.count('---') >= 2 else ''
     m = DESC.search(fm)
     e = skills.setdefault(call, {'call_name': call, 'source': 'synced' if synced else 'user',
-                                 'copies': 0, 'manual_only': False, 'desc_chars': 0,
+                                 'copies': 0, 'manual_only': False, 'desc_chars': 0, 'cjk_after_cap': 0,
                                  'refs_in_claude_md': claude_md.count(name),
                                  'refs_in_hooks': hooks_txt.count(name)})
     e['copies'] += 1                      # synced 下有多个 bucket 目录时会 >1,统计成本时按 1 份算
     e['manual_only'] |= 'disable-model-invocation: true' in fm
-    e['desc_chars'] = max(e['desc_chars'], len(m.group(1).strip()) if m else 0)
+    d = m.group(1).strip() if m else ''
+    e['desc_chars'] = max(e['desc_chars'], len(d))
+    e['cjk_after_cap'] = max(e['cjk_after_cap'], len(CJK.findall(d[CAP:])))   # >0:中文触发词有一部分被截掉
 
 out = {
     'settings_keys_read': ['skillOverrides', 'enabledPlugins', 'skillListingBudgetFraction',
@@ -66,6 +70,7 @@ out = {
                     for k, v in (hj.get('pluginUsage') or {}).items()},
     'user_mcp_servers': {k: (v or {}).get('type', 'stdio')
                          for k, v in (hj.get('mcpServers') or {}).items()},
+    'desc_cap_used': CAP,
     'local_skills': sorted(skills.values(), key=lambda x: x['call_name']),
 }
 json.dump(out, sys.stdout, ensure_ascii=False, indent=1)

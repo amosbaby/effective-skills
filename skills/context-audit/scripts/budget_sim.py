@@ -11,17 +11,40 @@
 用法:
   python3 budget_sim.py inventory.json usage.json \
       [--window-tokens 200000] [--chars-per-token 3.5] [--fraction F] \
-      [--budget-chars Y] [--listing-chars X] [--plugin-chars N]
+      [--budget-chars Y] [--listing-chars X] [--plugins plist.json | --plugin-chars N]
   inventory.json = inventory.py 的输出;usage.json = usage_scan.py 的输出。
+  --plugins:`claude plugin list --json` 的落盘文件,自动按已启用 plugin 的 SKILL.md 描述(按截断长度)算出 plugin 部分,
+  代替手算的 --plugin-chars(注意:@synced plugin 只在 CLI 加载,桌面不加载)。
   --plugin-chars:plugin skill 列表的字符数(可用 plugin details 的 Always-on token × 每 token 字符数),
   按固定占用计入,不参与逐条丢弃(本地查不到 plugin skill 的逐条描述)。
   --listing-chars:debug 日志里的列表总字符数 X。给了就把「X − 本地可见条目合计」当作看不见的固定占用
   (桌面内置、claude.ai 同步、plugin 等),让模拟的总量与日志一致;此时 --plugin-chars 不再单独计入。
 """
-import argparse, json, sys
+import argparse, glob, json, os, re, sys
 
 MAX_DESC = 1536      # 官方默认 skillListingMaxDescChars;settings 里设了就用设置值
 ENTRY_OVERHEAD = 4   # 每条列表项的格式开销(估算)
+
+
+def plugin_chars(path, cap):
+    total = 0
+    for p in json.load(open(path, encoding='utf-8')):
+        if not isinstance(p, dict) or not p.get('enabled', True):
+            continue
+        root, pid = p.get('installPath') or '', (p.get('id') or '').split('@')[0]
+        files = glob.glob(os.path.join(root, 'skills', '*', 'SKILL.md'))
+        if root and os.path.isfile(os.path.join(root, 'SKILL.md')):
+            files.append(os.path.join(root, 'SKILL.md'))
+        for f in files:
+            t = open(f, encoding='utf-8', errors='ignore').read(8000)
+            m = re.match(r'---\n(.*?)\n---', t, re.S)
+            fm = m.group(1) if m else ''
+            if re.search(r'^disable-model-invocation:\s*true', fm, re.M):
+                continue
+            dm = re.search(r'^description:\s*(.*?)(?=^[A-Za-z][\w-]*:|\Z)', fm, re.S | re.M)
+            name = '%s:%s' % (pid, os.path.basename(os.path.dirname(f)))
+            total += len(name) + ENTRY_OVERHEAD + min(len(dm.group(1).strip()) if dm else 0, cap)
+    return total
 
 
 def main():
@@ -34,6 +57,7 @@ def main():
     ap.add_argument('--budget-chars', type=int)
     ap.add_argument('--plugin-chars', type=int, default=0)
     ap.add_argument('--listing-chars', type=int)
+    ap.add_argument('--plugins')
     a = ap.parse_args()
 
     inv = json.load(open(a.inventory, encoding='utf-8'))
@@ -61,11 +85,13 @@ def main():
                         'calls': calls.get(name, 0)})
 
     local = sum(e['name_cost'] + e['desc_cost'] for e in entries)
+    if a.plugins and not a.listing_chars:
+        a.plugin_chars = plugin_chars(a.plugins, max_desc)
     if a.listing_chars:
         fixed = max(0, a.listing_chars - local)
         fixed_basis = 'debug 日志总字符数 − 本地可见条目'
     else:
-        fixed, fixed_basis = a.plugin_chars, '--plugin-chars'
+        fixed, fixed_basis = a.plugin_chars, ('--plugins 自动计算' if a.plugins else '--plugin-chars')
     total = local + fixed
     dropped, cur = [], total
     if cur > budget:
