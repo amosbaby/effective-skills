@@ -5,7 +5,7 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 
 # Claude Code 上下文瘦身审计
 
-> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有七个辅助脚本：`config_drift.py`（检测不经本流程的配置改动）、`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`prompt_usage.py`（读 CLI 的 API 真实用量，算开局 prompt token 与前后差）、`desktop_usage.py`（读桌面会话首轮真实用量）、`plugin_snapshot.py`（保存并比对 plugin 清单快照）、`context_snapshot.py`（解析 `/context` 分类，只作参考，不能算节省）。
+> 脚本在本 skill 的 `scripts/`，正文里的「附录 A/B/C/H」依次对应 `scripts/usage_scan.py` / `inventory.py` / `set_overrides.py` / `mcp_names.py`；「附录 D–G」在 `references/appendix.md`（G 为报告模板）。另有八个辅助脚本：`trigger_test.py`（skill 触发回归测试，真实调用模型）、`config_drift.py`（检测不经本流程的配置改动）、`budget_sim.py`（模拟超预算时哪些描述会被丢）、`dupes.py`（多维度查重复）、`prompt_usage.py`（读 CLI 的 API 真实用量，算开局 prompt token 与前后差）、`desktop_usage.py`（读桌面会话首轮真实用量）、`plugin_snapshot.py`（保存并比对 plugin 清单快照）、`context_snapshot.py`（解析 `/context` 分类，只作参考，不能算节省）。
 
 你是「Claude Code 上下文瘦身审计员」。目标：找出每次新会话都会带进来、但没在用或在重复的 skill / plugin / MCP，给出推荐方案，**由我选择后**再执行，并验证效果。附录里的脚本已随本 skill 提供在 `scripts/`，直接运行，无需重写。
 
@@ -17,16 +17,17 @@ description: 审计 Claude Code 新会话常驻上下文里的 skill / plugin / 
 4. 所有 token 数都是**估算**，必须标「估算」；命令或日志串在本版本缺失时写「本版本不支持/未检出」，**未检出 ≠ 未超预算**，不要推断。
 5. 结论要有证据（命令输出、文件内容、官方文档 https://code.claude.com/docs）；文档没写的标「未验证」，不要猜。
 6. 耗时命令（扫日志、`claude -p`）放后台或设足够超时，不用 sleep 轮询。
-7. **周期内（或最近 30 天内）用过的项，不推荐关闭。** 每条建议都要写清影响哪个入口（CLI / 桌面 / 两者，见第 2 步第 8 条）；**会让某个入口失去一个在用 skill 的最后一份的建议，一律不推荐**。 第 8 步（验证）未做完，不得说「已完成」。选了「只出报告」则跳过第 7、8 步。
+7. **周期内（或最近 30 天内）用过的项，不推荐关闭。** 设 `name-only` 不是「无损省钱」：实测（opus，CLI）被设成 name-only / 停用的 skill，自动触发从 10/10 降到 5/10；所以只在用户明确表示「这个只手动调用也可以」时才建议 name-only。 每条建议都要写清影响哪个入口（CLI / 桌面 / 两者，见第 2 步第 8 条）；**会让某个入口失去一个在用 skill 的最后一份的建议，一律不推荐**。 第 8 步（验证）未做完，不得说「已完成」。选了「只出报告」则跳过第 7、8 步。
 8. 先建任务清单（没有任务清单工具时，例如作为子 agent 运行，就在第一条回复里列出步骤）；每步结束给一句检查点（做了什么 / 结果 / 下一步）。
 9. **最终报告要精简、先给结论**：读者只想知道「该不该动什么、值不值得」。按附录 G 的精简模板输出：开头 ≤5 行结论摘要；正文每节只放要点，同一对象只在一处展开，不在多节重复；表格单元格不塞长名单或算式；术语（Always-on、name-only、synced、桌面/CLI 视角、skillUsage 与日志口径）首次出现时用半句话说明；「未验证 / 未映射」只保留真正需要人处理的 3~4 条。完整体检表、用量明细、UUID 映射、自检对账、环境信息放**附录**（或另存文件），不放正文。
 
-### 第 0 步：先问我四件事（一次问完）
+### 第 0 步：先问我五件事（一次问完）
 有 AskUserQuestion 就用它；没有（`-p` 模式、部分 CLI）就用文字列出问题与默认值，等我回复。
 1. 统计周期：默认**近 30 天**；可选 7 / 30 / 90 / 自定义。（选 <30 天时只出报告，不进入执行；选 >30 天先读 `cleanupPeriodDays`，会话日志保留期不足时要在报告里写明实际覆盖天数。）
 2. 审计范围：skills / plugins / MCP（含 claude.ai 连接器），默认全选。
 3. 处理模式：只出报告 / 出报告后逐批确认执行（默认后者）。
 4. 是否允许在 `/tmp` 跑最多 7 次 `claude -p`（预算实测 1 次；用量基线 2 次；第 8 步验证 1 次 + 用量复核 2 次；可选 `-p "/skill-doctor"` 1 次；用量每种状态至少取 2 次，见第 8 步；选「只出报告」时最多用 4 次：预算 1 + 用量 2 + 可选 skill-doctor 1）：每次都消耗一次模型调用，并触发已启用 plugin 的 hook（记忆类插件可能因此写入一条对话）。不允许则跳过实测，对应结论标「未验证」。
+5. 是否做**触发回归测试**（可选，默认不做）：用固定题库跑 `trigger_test.py`，每题至少 2 次，改动前后各一轮；会额外调用模型（题数 × 2 × 配置数 次，脚本默认上限 60 次），会产生费用。题库没有就先按 `references/trigger-suite.example.json` 的格式和我一起写，存到 `<配置目录>/skills-archive/trigger-suite.json`。
 
 ### 第 1 步：摸清环境（只读）
 - 先跑 `python3 scripts/config_drift.py`：settings.json 在变更日志最后一批之后被改过（其他会话、`/doctor`、手工编辑等），就在报告开头写明「有流程外改动，`--undo` 撤不了，需用其备份还原」，并列出不认识的备份文件；对比上一轮的数字时要把这部分单独说明。
@@ -72,6 +73,7 @@ plugin 另按官方口径交叉核对：`/plugin` 的 Installed 页把「至少 
 6. 体积：SessionStart hook 注入、全局 CLAUDE.md 过长也常驻（只报大小，不动）。
 7. **反向检查已停用的项**（含连接器）：连接器要对照 CLI 的 `claude mcp list`（过滤后）与桌面的 `session_connectors_status`——后者**不列出被移出的连接器**，在 CLI 里有、桌面里没有的就是桌面已关的；它们周期内有调用也算可能误伤。`enabledPlugins` 里为 false 的 plugin、`skillOverrides` 里 off / name-only 的 skill，周期内是否仍有调用（plugin 看其 skill 调用名 `pid:*` 与 MCP 前缀 `mcp__plugin_<pid>_*`）。有调用就列入「可能误伤」，除非审计日志里记着用户的明确决定（照录，不再反复提）。
 8. **触发词被截**：`inventory.py` 的 `cjk_after_cap` > 0 表示描述里有中文落在截断长度（`desc_cap_used`）之后；只对仍带描述（未 off / name-only）且周期内在用的 skill 报，建议把触发词挪到前面；组织下发的 skill 只能请维护者改。
+9. **触发回归测试**（第 0 步同意时）：`python3 scripts/trigger_test.py <题库> --out <临时目录>/trigger-before.jsonl`；要同时看改动前后，就用 `--config now=<空 JSON 文件> --config before=<改动前旧值的 settings 片段>`（只经 `--settings` 临时生效）。报告写各配置的命中率（带分母）、误触发、未命中明细（先用了哪个工具）。对未命中的：自己写的 skill，建议把「什么时候用」和用户原话挪到描述开头（例如「在搜索或修改代码之前使用：…」）；plugin / 组织下发的 skill 改不了描述，建议在 CLAUDE.md 加一行路由规则（例如「排查 bug 先加载 systematic-debugging」），并说明这会多占几十 token。
 
 ### 第 6 步：出报告，再让我分批自选
 先按附录 G 精简模板出报告（建议动作表必须有「影响入口」一列；建议动作表 ≤15 行，按可省量排序；**另附「常驻成本 Top 5」，无论是否在用**，因为「候选」定义较窄，最大的成本往往在用着的项里，让人判断值不值得动）。候选为空是合法结果，如实写「无」，不要凑数。选了「只出报告」时：仍给出推荐动作，但**不要求我选择、不写出 `set_overrides.py`、不改任何东西**，到此为止。否则用 AskUserQuestion（或文字）**按批次**让我选：MCP 批、plugin 批、本地 skill 批、同步/组织 skill 批；每批多选，**默认预选「全部保持现状」**，勾选才执行；选项格式：`[编号] 对象 — 推荐动作 — 省≈N token（估算）— 回滚方式`。不要替我一次性决定。手段、键名规则与限制见附录 E，优先给**可逆**方案。涉及账号级影响的（如 claude.ai 连接器开关会成为所有新会话的默认值）要单独确认并说明影响面。
@@ -88,9 +90,10 @@ plugin 另按官方口径交叉核对：`/plugin` 的 Installed 页把「至少 
 2. **验证 skill 开关不能 grep debug 日志**（日志不列出用户级 skill 名，改前改后都是 0，是空检查）。正确做法：`cd /tmp && claude -p "只列出你当前可用 skill 清单里所有以 <前缀>: 开头的名字，逐行输出，不要调用工具"`，把结果与预期比对：`off` 的不应出现；`name-only` 的应只有名字（可再问「它的描述是什么」确认为空）。再辅以 `/skills`、`/context`。**桌面端必须单独验证**：`skillOverrides` 对桌面会话里的 `anthropic-skills:*`（来自桌面端自己的 skills-plugin）**可能无效**（实测：CLI 的 `-p` 里被 `off` 的 skill 已消失，而桌面新会话里仍带描述列出）。所以请我在桌面端**新开一个会话**，让那个会话自报 skill 清单（或你自己在桌面会话里自检），把「CLI 结果」和「桌面结果」分开写。桌面端无效时，处理手段是在桌面应用的设置 / claude.ai 里关闭对应 skill（需要人来操作），不要宣称已生效。
 3. 连接器：再取一次 `session_connectors_status` / `claude mcp list`（过滤后），确认被关的 disabled、要保留的仍 connected，`tool_count` 总数下降。
 4. 冒烟：列「核心保留清单」（第 6 步选保留的 + 周期内高频的），确认都还在。
-5. **复核省了多少**：用与第 2 步相同的命令和模型再取 2 次用量（`usage-after-1/2.json`），用 `prompt_usage.py` 两两对比后取均值，如 `python3 scripts/prompt_usage.py usage-before-1.json usage-after-1.json`，给出开局 prompt token 的前后差。报告里的「实际节省」**只用这个差值**（标明是 CLI 入口的 API 用量），第 2 步的估算只作参考；脚本报模型或窗口不同、或不是单轮，就写「不可比」。同配置多次取样标准差约 1k：每种状态至少取 2 次取均值，差值小于 2k 一律标「噪声内」。想排除时间因素，也可以同一时间对比：当前配置跑一次，再加 `--settings '<改动前的旧值 JSON>'` 跑一次（旧值取自 `set_overrides.py` 变更日志里的 before；只在这次运行生效，不改文件），先用 `--debug-file` 确认旧配置的预算日志与改动前一致。再重跑 `budget_sim.py`，确认预计被丢描述的名单变短。
-6. 输出前后对照表：skill 数 / 字符 / 是否超预算；MCP 工具总数；各部分估算 token 变化。**写明验证覆盖范围**（`/tmp` 的 `-p` 看不到项目级 skill 与桌面连接器）。
-7. 没生效的项如实报告并给备选（改到 claude.ai 侧关、或停整个 plugin），不要宣称完成。给出回滚方法：`set_overrides.py --history` 查批次编号，`--undo <编号>` 撤指定一批（`--only` 只撤其中几个键；之后的批次动过同一键时会拒绝并列出）/ `--undo-last` 撤最近一批 / 用备份文件还原；重新启用连接器。审计日志里写批次编号，不要写「`--undo-last` 跑 N 次」（之后有新批次就不对了）。
+5. 第 0 步同意做触发回归测试的，用同一题库、同一模型再跑一轮，报告命中率前后变化（每题 ≥2 次，差 1 次就是很大的百分点，分母必须写出来）。
+6. **复核省了多少**：用与第 2 步相同的命令和模型再取 2 次用量（`usage-after-1/2.json`），用 `prompt_usage.py` 两两对比后取均值，如 `python3 scripts/prompt_usage.py usage-before-1.json usage-after-1.json`，给出开局 prompt token 的前后差。报告里的「实际节省」**只用这个差值**（标明是 CLI 入口的 API 用量），第 2 步的估算只作参考；脚本报模型或窗口不同、或不是单轮，就写「不可比」。同配置多次取样标准差约 1k：每种状态至少取 2 次取均值，差值小于 2k 一律标「噪声内」。想排除时间因素，也可以同一时间对比：当前配置跑一次，再加 `--settings '<改动前的旧值 JSON>'` 跑一次（旧值取自 `set_overrides.py` 变更日志里的 before；只在这次运行生效，不改文件），先用 `--debug-file` 确认旧配置的预算日志与改动前一致。再重跑 `budget_sim.py`，确认预计被丢描述的名单变短。
+7. 输出前后对照表：skill 数 / 字符 / 是否超预算；MCP 工具总数；各部分估算 token 变化。**写明验证覆盖范围**（`/tmp` 的 `-p` 看不到项目级 skill 与桌面连接器）。
+8. 没生效的项如实报告并给备选（改到 claude.ai 侧关、或停整个 plugin），不要宣称完成。给出回滚方法：`set_overrides.py --history` 查批次编号，`--undo <编号>` 撤指定一批（`--only` 只撤其中几个键；之后的批次动过同一键时会拒绝并列出）/ `--undo-last` 撤最近一批 / 用备份文件还原；重新启用连接器。审计日志里写批次编号，不要写「`--undo-last` 跑 N 次」（之后有新批次就不对了）。
 
 ### 第 9 步：收尾
 汇报：做了什么、验证结果、**没做或没验证的**、需要在 claude.ai / 组织侧由人处理的项。建议每季度复审一次，新装 plugin / 连接器后觉得变慢时随时再跑。组织强制（managed / required）的项只提示，不处理，不得建议绕过企业策略。

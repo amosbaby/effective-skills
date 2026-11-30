@@ -1,0 +1,10 @@
+{
+ "_note": "示例题库:换成你自己在用的 skill。prompt 写用户真实会说的话,不要出现 skill 名;expected 写 skill 调用名,null 表示不该触发任何 skill。每个重点 skill 1~2 条,外加 2~3 条普通问题测误触发。",
+ "prompts": [
+  {"id": "debug-1", "prompt": "上线后接口偶发 500,本地复现不了,帮我查一下可能的原因", "expected": "superpowers:systematic-debugging"},
+  {"id": "plan-1", "prompt": "这个需求我想先拆成实现计划再动手,帮我写一份", "expected": "superpowers:writing-plans"},
+  {"id": "done-1", "prompt": "改完了,帮我确认一下这个修复真的生效了再提交", "expected": "superpowers:verification-before-completion"},
+  {"id": "neg-1", "prompt": "Python 里 list 和 tuple 有什么区别?", "expected": null},
+  {"id": "neg-2", "prompt": "把这句话翻译成英文:今天天气不错", "expected": null}
+ ]
+}
