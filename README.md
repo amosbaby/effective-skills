@@ -20,7 +20,7 @@ effective-skills/
 
 | 名称 | 作用 | 触发场景 |
 | --- | --- | --- |
-| [context-audit](skills/context-audit) | 审计新会话常驻上下文里 skill / plugin / MCP 的用量与冗余，输出精简报告（默认只读，改动逐批确认） | 「上下文瘦身」「审计常驻 token」「哪些 skill / MCP 没在用」「context audit」 |
+| [context-audit](skills/context-audit) | 审计新会话常驻上下文里 skill / plugin / MCP 的用量与冗余：30 天真实调用统计、多维度查重、预测超预算时哪些 skill 描述会被丢；输出精简报告，改动逐批确认、可按批撤销，并用 `/context` 前后对比实际节省 | 「上下文瘦身」「审计常驻 token」「哪些 skill / MCP 没在用」「context audit」 |
 | [handoff-gen](skills/handoff-gen) | 从 Claude Code / Codex 的 session 记录本地生成交接文档，不消耗模型额度 | 「交接」「handoff」「额度用完了切换 agent」「从上一个 session 继续」 |
 | [impl-trace](skills/impl-trace) | 实现需求时埋 `@impl REQ-xxxx` 锚点并写 `.trace/`，交付时给出决策与假设清单；也用于按锚点反查业务逻辑 | 实现带 REQ id 的需求、「这个逻辑在哪」「为什么这么写」 |
 | [req-index](skills/req-index) | 把 PRD / 设计稿 / 测试用例拆成带稳定 ID 的原子需求清单，并单列「待澄清」与「假设」 | 拿到 PRD、设计稿或需求单，动手写代码之前 |
