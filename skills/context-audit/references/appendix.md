@@ -18,7 +18,7 @@
 **Skill**
 - `skillOverrides` 四个值：`on` / `name-only`（只留名字，仍可手动调用）/ `user-invocable-only`（对模型隐藏，`/` 菜单仍可用，最贴近「手动型」）/ `off`。
 - 推荐：低频但仍想手动用 → `name-only` 或 `user-invocable-only`；确认废弃 → `off`；改描述补真实触发词（针对「触发问题」）；或 `mv` 到 `~/.claude/skills-archive/`。
-- 键名：用户/项目级用**裸名**（桌面和 CLI 都实测有效）；claude.ai 同步的用 **`anthropic-skills:名字`**——官方文档未写此键名；实测：**CLI（`claude -p`）里 `off` 生效，桌面会话里似乎无效**（桌面的 `anthropic-skills:*` 来自应用自己的 skills-plugin 目录，且含 `skills/synced/` 下没有的内置项）。**以你本机、你实际使用的入口为准验证**；**plugin 内的 skill（`plugin:skill`）不受 `skillOverrides` 控制**（官方文档明确），只能停整个 plugin。
+- 键名：用户/项目级用**裸名**（桌面和 CLI 都实测有效）；claude.ai 同步的用 **`anthropic-skills:名字`**——官方文档未写此键名；实测：**CLI（`claude -p`）里 `off` 生效，桌面会话里无效**（桌面新会话里已设 off 的 `anthropic-skills:incident-management` 等仍在列表；桌面的 `anthropic-skills:*` 来自应用自己的 skills-plugin 目录，且含 `skills/synced/` 下没有的内置项），桌面要关只能去 claude.ai 侧。`enabledPlugins` 停用 `@synced` plugin 同样只影响 CLI（桌面不加载它们）。**以你本机、你实际使用的入口为准验证**；**plugin 内的 skill（`plugin:skill`）不受 `skillOverrides` 控制**（官方文档明确），只能停整个 plugin。
 - 同名的 `anthropic-skills:x` 与 `x:x` 可能同时存在（同步副本 + plugin 副本）：前者可用上面的键关；后者要在 claude.ai/组织侧或停 plugin。
 - `/skills` 菜单会把改动写到 `.claude/settings.local.json`（项目级），与本流程写的用户级不同。
 - **不推荐**（需用户明确要求才做，且不属于附录 C 的可写键）：调高 `skillListingBudgetFraction`（只是让更多描述进上下文，等于加成本）；`syncClaudeAiSkills: false`（会让所有同步 skill 消失，并把已同步的移入 `.trash`）。
