@@ -27,6 +27,7 @@ effective-skills/
 | [sop-extractor](skills/sop-extractor) | 汇总近期 Claude Code / Codex 会话，提炼可复用的 SOP（决策、优化、反复踩的坑） | 「总结工作模式」「沉淀 playbook」「从历史会话提炼经验」 |
 | [sync-pr-after-base-rebuild](skills/sync-pr-after-base-rebuild) | base 分支被合并、删除或重建后，安全地把已有 PR 同步并改到新 base | 「release 分支重建」「PR 改 base」「rebase 太复杂就 merge」 |
 | [pr-workflow](skills/pr-workflow) | 约束 agent 自己创建的 PR：交付前核对 diff、评审线程与 CI，按固定五段式写中文描述 | agent 创建或更新自己拥有的 PR、处理评审意见或 CI |
+| [plain-language](skills/plain-language) | 按 ISO 24495-1:2023 平白语言标准改写或审阅中英文文字：先定读者，按 5.1–5.4 共 23 条指南逐条对照、引用准确的条款号，不编造事实和分数，最后附读者测试方案 | 「按 ISO 24495 改写/审一下」「说人话」「去公文腔」「make this clearer」，写通知、邮件、文档、UI 文案、错误提示时 |
 
 ## context-audit 简介
 
