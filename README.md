@@ -27,7 +27,7 @@ effective-skills/
 | [sop-extractor](skills/sop-extractor) | 汇总近期 Claude Code / Codex 会话，提炼可复用的 SOP（决策、优化、反复踩的坑） | 「总结工作模式」「沉淀 playbook」「从历史会话提炼经验」 |
 | [sync-pr-after-base-rebuild](skills/sync-pr-after-base-rebuild) | base 分支被合并、删除或重建后，安全地把已有 PR 同步并改到新 base | 「release 分支重建」「PR 改 base」「rebase 太复杂就 merge」 |
 | [pr-workflow](skills/pr-workflow) | 约束 agent 自己创建的 PR：交付前核对 diff、评审线程与 CI，按固定五段式写中文描述 | agent 创建或更新自己拥有的 PR、处理评审意见或 CI |
-| [plain-language](skills/plain-language) | 按 ISO 24495-1:2023 平白语言标准改写或审阅中英文文字：先定读者，按 5.1–5.4 共 23 条指南逐条对照、引用准确的条款号，不编造事实和分数，最后附读者测试方案 | 「按 ISO 24495 改写/审一下」「说人话」「去公文腔」「make this clearer」，写通知、邮件、文档、UI 文案、错误提示时 |
+| [plain-language](skills/plain-language) | 按 ISO 24495-1:2023 平白语言标准改写或审阅中英文文字：先定读者，按 5.1–5.4 四条原则逐条对照、引用准确的条款号，不编造事实和分数，最后附读者测试方案 | 「按 ISO 24495 改写/审一下」「说人话」「去公文腔」「make this clearer」，写通知、邮件、文档、UI 文案、错误提示时 |
 
 ## context-audit 简介
 
@@ -48,6 +48,22 @@ cd effective-skills && ./install.sh context-audit
 ```
 
 新开会话说「帮我做一次上下文瘦身审计」。
+
+## plain-language 简介
+
+**痛点**：通知、邮件、PRD、错误提示写出来，读的人找不到要做什么，看不懂，也不知道期限。让 AI「改得好懂一点」，它常会顺手补上原文没有的日期和链接，把「建议」改成「必须」，或者给一个没有出处的「合规分 85」。
+
+**功能**：按 ISO 24495-1:2023 平白语言标准改写或审阅中英文文字。先确定读者，再按 5.1–5.4 四条原则逐条对照，引用准确的条款号。事实只搬不造，缺失的就占位并列出来。不打分，按原则给出「满足 / 部分满足 / 不满足」。最后附一个 5 分钟的读者测试方案。只要改好的文本、一两句短文案、完整审阅，三种情况各有对应的输出格式。
+
+**效果**：8 道固定题在 haiku、sonnet、opus 上各跑 2 次，共 48 次。硬规则一次都没破：条款号全部有效，没给过未标注的分数，也没把结论写成「已通过」。根据这轮暴露的问题补了两条规则后，又复测了 42 次：多余占位从 15 次降到 1 次，把「建议」改成「必须」、给原文补解释这类事实走样从 4 次降到 1 次。
+
+**使用**：把下面这句发给你的 agent，它会自己完成安装：
+
+```text
+请阅读 https://github.com/amosbaby/effective-skills/blob/main/README.md，按「给 agent 的安装指引」帮我安装 plain-language。
+```
+
+装好后新开会话，说「按 ISO 24495 把这份通知改写一下」或「帮我把这段错误提示改得好懂一点」。
 
 ## 安装
 
