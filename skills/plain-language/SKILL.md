@@ -1,6 +1,7 @@
 ---
 name: plain-language
 description: Use when writing, rewriting, reviewing or checking text for plain language or ISO 24495-1 — notices, emails, PRDs, docs, help articles, UI copy, error messages, Jira/PR descriptions — in Chinese or English; also when asked to make text clearer, simpler or more readable, or for 平白语言、简明语言、说人话、去公文腔、改得好懂一点、按 ISO 24495 审一下.
+disable-model-invocation: true
 ---
 
 # Plain Language（ISO 24495-1）

@@ -63,12 +63,12 @@ cd effective-skills && ./install.sh context-audit
 请阅读 https://github.com/amosbaby/effective-skills/blob/main/README.md，按「给 agent 的安装指引」帮我安装 plain-language。
 ```
 
-装好后新开会话，说「按 ISO 24495 把这份通知改写一下」或「帮我把这段错误提示改得好懂一点」。
+装好后新开会话，输入 `/plain-language`，后面贴上要改的文字，例如 `/plain-language 只要文本：<原文>`。它默认只能这样手动运行，agent 不会自己加载（SKILL.md 里设了 `disable-model-invocation: true`）。
 
-想让 agent 写文案时默认都用它，改发这句。agent 装好后会在你的 `~/.claude/CLAUDE.md` 里加一条规则：
+想让 agent 写文案时自动用它，改发这句。agent 会删掉上面那一行，再在你的 `~/.claude/CLAUDE.md` 里加一条规则。以后重装或更新这个 skill，要重新删一次：
 
 ```text
-请阅读 https://github.com/amosbaby/effective-skills/blob/main/README.md，按「给 agent 的安装指引」帮我安装 plain-language，再在我的 ~/.claude/CLAUDE.md 里加一条规则：凡是要交给别人读的文案（通知、邮件、Slack 消息、文档、PRD、UI 文案、错误提示、Jira 票、PR 描述）都先加载 plain-language 按它的规则改写，只给改好的文本、不附分析。
+请阅读 https://github.com/amosbaby/effective-skills/blob/main/README.md，按「给 agent 的安装指引」帮我安装 plain-language，删掉装好的 SKILL.md 里 disable-model-invocation: true 这一行，再在我的 ~/.claude/CLAUDE.md 里加一条规则：凡是要交给别人读的文案（通知、邮件、Slack 消息、文档、PRD、UI 文案、错误提示、Jira 票、PR 描述）都先加载 plain-language 按它的规则改写，只给改好的文本、不附分析。
 ```
 
 想让 agent 平时回答你也这样写，在规则里加上「和我对话的回复也算」。
